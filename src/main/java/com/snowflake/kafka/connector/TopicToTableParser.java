@@ -14,7 +14,7 @@ public class TopicToTableParser {
     this.input = input;
   }
 
-  public static Map<String, String> parse(String input) {
+  public static TopicToTableResolver parse(String input) {
     List<Entry> entries = new TopicToTableParser(input).parseEntries();
     Map<String, String> result = new LinkedHashMap<>();
     for (Entry entry : entries) {
@@ -33,7 +33,7 @@ public class TopicToTableParser {
 
       result.put(newTopic, entry.getTable());
     }
-    return result;
+    return new StaticTopicToTableResolver(result);
   }
 
   public List<Entry> parseEntries() {

@@ -1,40 +1,37 @@
 package com.snowflake.kafka.connector;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.junit.Test;
 
 public class TopicToTableParserTest {
 
   @Test
   public void testParseEmptyInput() {
-    assertTrue(TopicToTableParser.parse("").isEmpty());
-    assertTrue(TopicToTableParser.parse("   ").isEmpty());
+    assertNull(TopicToTableParser.parse("").resolve("anything"));
+    assertNull(TopicToTableParser.parse("   ").resolve("anything"));
   }
 
   @Test
   public void testParseMultipleEntries() {
-    Map<String, String> expected = new LinkedHashMap<>();
-    expected.put("topic_a", "TABLE_A");
-    expected.put("topic_b", "TABLE_B");
+    TopicToTableResolver resolver = TopicToTableParser.parse("topic_a:table_a, topic_b:table_b");
 
-    assertEquals(expected, TopicToTableParser.parse("topic_a:table_a, topic_b:table_b"));
+    assertEquals("TABLE_A", resolver.resolve("topic_a"));
+    assertEquals("TABLE_B", resolver.resolve("topic_b"));
+    assertNull(resolver.resolve("topic_c"));
   }
 
   @Test
   public void testParseQuotedEntries() {
-    Map<String, String> expected = new LinkedHashMap<>();
-    expected.put("topic:one", "table,one");
-    expected.put("topic two", "table two");
+    TopicToTableResolver resolver =
+        TopicToTableParser.parse("\"topic:one\":\"table,one\", \"topic two\":\"table two\"");
 
-    assertEquals(
-        expected,
-        TopicToTableParser.parse("\"topic:one\":\"table,one\", \"topic two\":\"table two\""));
+    assertEquals("table,one", resolver.resolve("topic:one"));
+    assertEquals("table two", resolver.resolve("topic two"));
   }
 
   @Test
@@ -51,11 +48,10 @@ public class TopicToTableParserTest {
 
   @Test
   public void testParseUppercasesOnlyUnquotedTableTokens() {
-    Map<String, String> expected = new LinkedHashMap<>();
-    expected.put("topic", "E");
-    expected.put("other_topic", "e");
+    TopicToTableResolver resolver = TopicToTableParser.parse("topic:e, other_topic:\"e\"");
 
-    assertEquals(expected, TopicToTableParser.parse("topic:e, other_topic:\"e\""));
+    assertEquals("E", resolver.resolve("topic"));
+    assertEquals("e", resolver.resolve("other_topic"));
   }
 
   @Test
