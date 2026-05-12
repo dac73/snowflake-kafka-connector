@@ -132,6 +132,11 @@ public class TestUtils {
           + "}";
   public static final String JSON_WITHOUT_SCHEMA = "{\"userid\": \"User_1\"}";
 
+  /** Returns the parsed profile.json for use by tests that need raw field access. */
+  public static JsonNode getProfile() {
+    return getProfile(PROFILE_PATH);
+  }
+
   private static JsonNode getProfile(final String profileFilePath) {
     if (profileFilePath.equalsIgnoreCase(PROFILE_PATH)) {
       if (profile == null) {

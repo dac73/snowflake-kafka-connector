@@ -276,9 +276,14 @@ public abstract class SinkTaskConfig {
     String snowflakeDatabase = config.get(KafkaConnectorConfigParams.SNOWFLAKE_DATABASE_NAME);
     String snowflakeSchema = config.get(KafkaConnectorConfigParams.SNOWFLAKE_SCHEMA_NAME);
 
-    AuthenticatorType authenticator =
-        AuthenticatorType.fromConfig(
-            config.get(KafkaConnectorConfigParams.SNOWFLAKE_AUTHENTICATOR));
+    AuthenticatorType authenticator;
+    try {
+      authenticator =
+          AuthenticatorType.fromConfig(
+              config.get(KafkaConnectorConfigParams.SNOWFLAKE_AUTHENTICATOR));
+    } catch (IllegalArgumentException e) {
+      throw SnowflakeErrors.ERROR_0029.getException(e);
+    }
     String oauthClientId = config.get(KafkaConnectorConfigParams.SNOWFLAKE_OAUTH_CLIENT_ID);
     String oauthClientSecret = config.get(KafkaConnectorConfigParams.SNOWFLAKE_OAUTH_CLIENT_SECRET);
     String oauthRefreshToken = config.get(KafkaConnectorConfigParams.SNOWFLAKE_OAUTH_REFRESH_TOKEN);
