@@ -3,7 +3,10 @@ package com.snowflake.kafka.connector.internal;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
 import com.snowflake.kafka.connector.Utils;
+import com.snowflake.kafka.connector.config.AuthenticatorType;
 import com.snowflake.kafka.connector.config.SinkTaskConfig;
+import com.snowflake.kafka.connector.internal.oauth.OAuthAccessTokenFetcher;
+import com.snowflake.kafka.connector.internal.oauth.OAuthURL;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -88,15 +91,40 @@ public class InternalUtils {
     putIfNotBlank(properties, JDBC_USER, config.getSnowflakeUser());
     putIfNotBlank(properties, JdbcPropertyKeys.ROLE, config.getSnowflakeRole());
 
-    properties.put(JdbcPropertyKeys.AUTHENTICATOR, SNOWFLAKE_JWT);
-
-    String privateKey = config.getSnowflakePrivateKey();
-    if (isBlank(privateKey)) {
-      throw SnowflakeErrors.ERROR_0013.getException();
+    switch (config.getAuthenticator()) {
+      case OAUTH:
+        properties.put(JdbcPropertyKeys.AUTHENTICATOR, AuthenticatorType.OAUTH.toConfigValue());
+        if (isBlank(config.getOauthClientId())) {
+          throw SnowflakeErrors.ERROR_0026.getException();
+        }
+        if (isBlank(config.getOauthClientSecret())) {
+          throw SnowflakeErrors.ERROR_0027.getException();
+        }
+        URL oauthUrl =
+            isBlank(config.getOauthTokenEndpoint())
+                ? url
+                : OAuthURL.from(config.getOauthTokenEndpoint());
+        properties.put(
+            JDBC_TOKEN,
+            OAuthAccessTokenFetcher.fetchAccessToken(
+                oauthUrl,
+                config.getOauthClientId(),
+                config.getOauthClientSecret(),
+                config.getOauthRefreshToken()));
+        break;
+      case SNOWFLAKE_JWT:
+        properties.put(JdbcPropertyKeys.AUTHENTICATOR, SNOWFLAKE_JWT);
+        String privateKey = config.getSnowflakePrivateKey();
+        if (isBlank(privateKey)) {
+          throw SnowflakeErrors.ERROR_0013.getException();
+        }
+        properties.put(
+            JDBC_PRIVATE_KEY,
+            PrivateKeyTool.parsePrivateKey(privateKey, config.getSnowflakePrivateKeyPassphrase()));
+        break;
+      default:
+        throw new IllegalStateException("unhandled authenticator: " + config.getAuthenticator());
     }
-    properties.put(
-        JDBC_PRIVATE_KEY,
-        PrivateKeyTool.parsePrivateKey(privateKey, config.getSnowflakePrivateKeyPassphrase()));
 
     properties.put(JDBC_SSL, url.sslEnabled() ? "on" : "off");
     // put values for optional parameters
