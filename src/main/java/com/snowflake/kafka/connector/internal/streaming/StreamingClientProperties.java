@@ -17,8 +17,11 @@
 
 package com.snowflake.kafka.connector.internal.streaming;
 
+import static org.apache.commons.lang3.StringUtils.isBlank;
+
 import com.google.common.base.Strings;
 import com.snowflake.kafka.connector.Utils;
+import com.snowflake.kafka.connector.config.AuthenticatorType;
 import com.snowflake.kafka.connector.config.SinkTaskConfig;
 import com.snowflake.kafka.connector.internal.KCLogger;
 import com.snowflake.kafka.connector.internal.PrivateKeyTool;
@@ -59,12 +62,25 @@ public class StreamingClientProperties {
     final Properties clientProperties = new Properties();
     if (!Strings.isNullOrEmpty(config.getSnowflakeUrl())) {
       SnowflakeURL url = new SnowflakeURL(config.getSnowflakeUrl());
-      final String privateKeyStr = config.getSnowflakePrivateKey();
-      final String privateKeyPassphrase = config.getSnowflakePrivateKeyPassphrase();
-      final PrivateKey privateKey =
-          PrivateKeyTool.parsePrivateKey(privateKeyStr, privateKeyPassphrase);
-      final String privateKeyEncoded = Base64.getEncoder().encodeToString(privateKey.getEncoded());
-      clientProperties.put("private_key", privateKeyEncoded);
+
+      switch (config.getAuthenticator()) {
+        case OAUTH:
+          clientProperties.put("authorization_type", AuthenticatorType.OAUTH.toConfigValue());
+          putIfNotBlank(clientProperties, "oauth_client_id", config.getOauthClientId());
+          putIfNotBlank(clientProperties, "oauth_client_secret", config.getOauthClientSecret());
+          putIfNotBlank(clientProperties, "oauth_refresh_token", config.getOauthRefreshToken());
+          putIfNotBlank(clientProperties, "oauth_token_endpoint", config.getOauthTokenEndpoint());
+          break;
+        case SNOWFLAKE_JWT:
+          final String privateKeyStr = config.getSnowflakePrivateKey();
+          final String privateKeyPassphrase = config.getSnowflakePrivateKeyPassphrase();
+          final PrivateKey privateKey =
+              PrivateKeyTool.parsePrivateKey(privateKeyStr, privateKeyPassphrase);
+          final String privateKeyEncoded =
+              Base64.getEncoder().encodeToString(privateKey.getEncoded());
+          clientProperties.put("private_key", privateKeyEncoded);
+          break;
+      }
 
       clientProperties.put("user", config.getSnowflakeUser());
       clientProperties.put("role", config.getSnowflakeRole());
@@ -111,5 +127,11 @@ public class StreamingClientProperties {
   @Override
   public int hashCode() {
     return Objects.hash(this.clientProperties, this.parameterOverrides);
+  }
+
+  private static void putIfNotBlank(Properties properties, String key, String value) {
+    if (!isBlank(value)) {
+      properties.put(key, value);
+    }
   }
 }
