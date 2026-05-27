@@ -49,6 +49,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.kafka.connect.errors.ConnectException;
 import org.apache.kafka.connect.errors.DataException;
+import org.apache.kafka.connect.errors.RetriableException;
 import org.apache.kafka.connect.sink.SinkRecord;
 
 public class SnowpipeStreamingPartitionChannel implements TopicPartitionChannel {
@@ -89,7 +90,8 @@ public class SnowpipeStreamingPartitionChannel implements TopicPartitionChannel 
 
   private final String pipeName;
 
-  private final SnowflakeStreamingIngestClient streamingClient;
+  private volatile SnowflakeStreamingIngestClient streamingClient;
+  private final ClientRecreator clientRecreator;
   private final ExecutorService openChannelIoExecutor;
 
   private final StreamingErrorHandler streamingErrorHandler;
@@ -112,6 +114,7 @@ public class SnowpipeStreamingPartitionChannel implements TopicPartitionChannel 
       String channelName,
       String pipeName,
       SnowflakeStreamingIngestClient streamingClient,
+      ClientRecreator clientRecreator,
       ExecutorService openChannelIoExecutor,
       SnowflakeTelemetryService telemetryService,
       SnowflakeTelemetryChannelStatus snowflakeTelemetryChannelStatus,
@@ -125,6 +128,7 @@ public class SnowpipeStreamingPartitionChannel implements TopicPartitionChannel 
     this.channelName = channelName;
     this.pipeName = pipeName;
     this.streamingClient = streamingClient;
+    this.clientRecreator = clientRecreator;
     this.openChannelIoExecutor = openChannelIoExecutor;
     this.taskConfig = taskConfig;
     this.streamingErrorHandler = streamingErrorHandler;
@@ -234,7 +238,19 @@ public class SnowpipeStreamingPartitionChannel implements TopicPartitionChannel 
         () -> {
           LOGGER.info("Starting flush for channel: {}", this.channelName);
 
-          streamingClient.initiateFlush();
+          try {
+            streamingClient.initiateFlush();
+          } catch (SFException e) {
+            if (ClientRecreationException.isClientInvalidError(e)) {
+              LOGGER.warn(
+                  "Skipping flush for channel {}: client is invalid ({}). "
+                      + "Uncommitted data will be replayed on task restart.",
+                  this.channelName,
+                  e.getErrorCodeName());
+              return;
+            }
+            throw e;
+          }
 
           final long targetOffset = offsetTracker.getLastAppendRowsOffset();
           WaitForLastOffsetCommittedPolicy.getPolicy(
@@ -276,6 +292,25 @@ public class SnowpipeStreamingPartitionChannel implements TopicPartitionChannel 
 
       if (BackpressureException.isRetryableError(e)) {
         throw new BackpressureException(e);
+      }
+
+      if (ClientRecreationException.isClientInvalidError(e)) {
+        // Client-invalid (HTTP 410 pipe failover, etc.) needs the SDK client itself
+        // recreated, not just the channel reopened. Swap in a new client first; the
+        // ensuing reopenChannel call will use it.
+        try {
+          this.streamingClient = clientRecreator.recreate(this.streamingClient);
+          snowflakeTelemetryChannelStatus.incClientRecreationCount();
+        } catch (RuntimeException re) {
+          // Pool's Failsafe retries exhausted. The pool closed the old client during
+          // recreate, so the stale reference is unusable. Throw RetriableException so
+          // Kafka Connect retries put() after backoff.
+          LOGGER.warn(
+              "Channel {} client recreation failed; will retry on next put: {}",
+              this.channelName,
+              re.getMessage());
+          throw new RetriableException(re);
+        }
       }
 
       handleNonRetryableAppendRowFailure(e);
