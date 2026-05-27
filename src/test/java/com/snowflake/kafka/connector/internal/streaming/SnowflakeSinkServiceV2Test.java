@@ -55,6 +55,7 @@ class SnowflakeSinkServiceV2Test {
   @BeforeEach
   void setUp() {
     mockChannelManager = mock(PartitionChannelManager.class);
+    when(mockChannelManager.drainPendingOffsetResets()).thenReturn(Map.of());
     mockBatchOffsetFetcher = mock(BatchOffsetFetcher.class);
     mockSinkTaskContext = mock(SinkTaskContext.class);
 
