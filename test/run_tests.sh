@@ -243,11 +243,16 @@ fi
 if [ "$MITMPROXY_ENABLED" = "true" ]; then
     info "mitmproxy fault injection enabled"
     COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.mitmproxy.yml"
+    START_SERVICES="$START_SERVICES mitmproxy"
 fi
 
 # Check prerequisites
 command -v docker >/dev/null 2>&1 || error_exit "Docker is not installed"
 command -v docker compose >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1 || error_exit "Docker Compose is not installed"
+
+if [ "$MITMPROXY_ENABLED" = "true" ] && [ -n "${LOCAL_PROXY_PORT:-}" ]; then
+    error_exit "--with-mitmproxy and LOCAL_PROXY_PORT cannot be used together (untested combination)"
+fi
 
 # Check credentials file
 if [ -n "${LOCAL_PROXY_PORT:-}" ]; then
@@ -391,21 +396,6 @@ if [ "$MITMPROXY_ENABLED" = "true" ]; then
     fi
     export UPSTREAM_HOST
     info "mitmproxy upstream host: $UPSTREAM_HOST"
-
-    # Path to the patched SDK native library (built with rustls-tls-native-roots
-    # so it trusts system CA roots instead of compiled-in webpki-roots).
-    # Build with: cd ~/snowflake-ingest-sdk/rust && cargo build --release
-    # after changing Cargo.toml: rustls-tls -> rustls-tls-native-roots
-    PATCHED_SDK_LIB="${PATCHED_SDK_LIB:-/tmp/libcyclone_shared_native_roots.so}"
-    if [ ! -f "$PATCHED_SDK_LIB" ]; then
-        warn "Patched SDK library not found at $PATCHED_SDK_LIB"
-        warn "mitmproxy will not be able to intercept Rust SDK HTTPS traffic."
-        warn "Build it with: cd ~/snowflake-ingest-sdk/rust && cargo build --release"
-        warn "  (after changing Cargo.toml: rustls-tls -> rustls-tls-native-roots)"
-    else
-        info "Using patched SDK library: $PATCHED_SDK_LIB"
-    fi
-    export PATCHED_SDK_LIB
 
     info "Building mitmproxy image..."
     docker compose $COMPOSE_FILES build $BUILD_ARGS mitmproxy

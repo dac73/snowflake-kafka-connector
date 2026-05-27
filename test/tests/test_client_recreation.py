@@ -10,6 +10,7 @@ Requires: --with-mitmproxy flag when running run_tests.sh.
 
 import json
 import logging
+import os
 from time import sleep
 
 import pytest
@@ -41,6 +42,11 @@ def _send_records(driver, topic: str, count_per_partition: int):
     )
 
 
+@pytest.mark.fault_injection
+@pytest.mark.skipif(
+    not os.environ.get("MITMPROXY_CONTROL_URL"),
+    reason="requires --with-mitmproxy (MITMPROXY_CONTROL_URL not set)",
+)
 @pytest.mark.parametrize("connector_version", ["v4"], indirect=True)
 def test_client_recreation_on_pipe_failover(
     driver,

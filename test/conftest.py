@@ -129,6 +129,10 @@ def pytest_configure(config):
         "markers",
         "iceberg: iceberg table tests (requires ICEBERG_EXTERNAL_VOLUME)",
     )
+    config.addinivalue_line(
+        "markers",
+        "fault_injection: fault injection tests requiring mitmproxy (--with-mitmproxy)",
+    )
 
     # Validate required options (set via CLI or env var)
     missing = []
